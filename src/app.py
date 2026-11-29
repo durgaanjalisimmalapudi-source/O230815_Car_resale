@@ -9,6 +9,8 @@ Clean, minimal Streamlit interface for:
 
 from __future__ import annotations
 
+import hashlib
+import io
 from pathlib import Path
 import sys
 from typing import Any, Dict
@@ -59,8 +61,13 @@ def _load_prepared(path_str: str, mtime: float):
     return prepare_dataset(Path(path_str))
 
 
+@st.cache_data(show_spinner=False)
+def _load_uploaded(raw_bytes: bytes, file_name: str):
+    return prepare_dataset(pd.read_csv(io.BytesIO(raw_bytes)), source_name=file_name)
+
+
 @st.cache_resource(show_spinner=False)
-def _load_model(path_str: str, mtime: float, _df: pd.DataFrame):
+def _load_model(cache_key: str, _df: pd.DataFrame):
     return train_resale_estimator(_df)
 
 
@@ -149,19 +156,34 @@ def _confidence_chart(
     return _style_fig(fig, title, x_title, "Estimated Price (INR Lakhs)")
 
 
+def _display_name(path: Path) -> str:
+    return path.name.removesuffix(".json.gz") + ".csv" if path.name.endswith(".json.gz") else path.name
+
+
 def main() -> None:
     files = list_data_files()
-    if not files:
-        st.error("No CSV datasets found in `data/`. Follow `data/README.md` to download the CarDekho CSV files locally.")
-        st.stop()
 
     with st.sidebar:
         st.header("Dataset")
-        chosen_name = st.selectbox("Select CSV dataset", [f.name for f in files], index=0)
-        chosen_path = next(f for f in files if f.name == chosen_name)
-        mtime = chosen_path.stat().st_mtime
-        df, audit_df, before_after_df = _load_prepared(str(chosen_path), mtime)
-        model_bundle = _load_model(str(chosen_path), mtime, df)
+        uploaded = st.file_uploader("Upload CSV (optional)", type=["csv"])
+        if uploaded is not None:
+            raw_bytes = uploaded.getvalue()
+            chosen_label = uploaded.name
+            source_desc = f"uploaded `{uploaded.name}`"
+            df, audit_df, before_after_df = _load_uploaded(raw_bytes, uploaded.name)
+            digest = hashlib.sha256(raw_bytes).hexdigest()[:16]
+            model_bundle = _load_model(f"upload:{uploaded.name}:{digest}", df)
+        else:
+            if not files:
+                st.error("No datasets found in `data/`. Upload a CSV above or follow `data/README.md`.")
+                st.stop()
+            labels = [_display_name(f) for f in files]
+            chosen_label = st.selectbox("Select CarDekho dataset", labels, index=0)
+            chosen_path = files[labels.index(chosen_label)]
+            mtime = chosen_path.stat().st_mtime
+            source_desc = f"`{chosen_path.parent.name}/{chosen_label}`"
+            df, audit_df, before_after_df = _load_prepared(str(chosen_path), mtime)
+            model_bundle = _load_model(f"{chosen_path}:{mtime}", df)
 
         st.caption(
             f"Cleaned rows: **{len(df):,}**  \n"
@@ -171,7 +193,7 @@ def main() -> None:
         )
 
     st.title("Used Car Resale Valuation & Price Regression")
-    st.caption(f"Cleaned specifications via Pandas & Regex, age/mileage regression, and confidence intervals from `{chosen_path.parent.name}/{chosen_name}`.")
+    st.caption(f"Cleaned specifications via Pandas & Regex, age/mileage regression, and confidence intervals from {source_desc}.")
 
     tab_est, tab_reg, tab_clean = st.tabs(
         ["Resale Estimator", "Price vs. Age & Mileage Regression", "Specification Cleaning (Pandas & Regex)"]

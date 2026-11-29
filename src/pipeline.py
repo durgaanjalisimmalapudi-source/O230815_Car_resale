@@ -30,11 +30,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 ARCHIVE_DIR = PROJECT_ROOT / "archive"
 
-PREFERRED_FILES = [
-    "Car details v3.csv",
-    "car details v4.csv",
-    "CAR DETAILS FROM CAR DEKHO.csv",
-    "car data.csv",
+PREFERRED_STEMS = [
+    "Car details v3",
+    "car details v4",
+    "CAR DETAILS FROM CAR DEKHO",
+    "car data",
 ]
 
 # Specification definitions: (output_col, candidate_raw_cols, audit_label, sample_label)
@@ -46,16 +46,30 @@ SPEC_FIELDS = [
 
 
 def list_data_files() -> List[Path]:
-    """Return available CSV datasets from `data/` (or `archive/` fallback)."""
-    base_dir = DATA_DIR if (DATA_DIR.exists() and any(DATA_DIR.glob("*.csv"))) else ARCHIVE_DIR
-    if not base_dir.exists():
-        return []
-    files = [base_dir / name for name in PREFERRED_FILES if (base_dir / name).is_file()]
-    seen = {p.name for p in files}
-    for path in sorted(base_dir.glob("*.csv")):
-        if path.name not in seen:
-            files.append(path)
-    return files
+    """Return non-empty CSV datasets from `data/` (or `archive/`), falling back to `.json.gz` bundles."""
+    for base_dir in (DATA_DIR, ARCHIVE_DIR):
+        if not base_dir.exists():
+            continue
+        csvs = sorted(p for p in base_dir.glob("*.csv") if p.stat().st_size > 0)
+        if csvs:
+            ordered = [base_dir / f"{stem}.csv" for stem in PREFERRED_STEMS if (base_dir / f"{stem}.csv").is_file() and (base_dir / f"{stem}.csv").stat().st_size > 0]
+            seen = {p.name for p in ordered}
+            return ordered + [p for p in csvs if p.name not in seen]
+
+    if DATA_DIR.exists():
+        bundles = sorted(p for p in DATA_DIR.glob("*.json.gz") if p.stat().st_size > 0)
+        if bundles:
+            ordered = [DATA_DIR / f"{stem}.json.gz" for stem in PREFERRED_STEMS if (DATA_DIR / f"{stem}.json.gz").is_file()]
+            seen = {p.name for p in ordered}
+            return ordered + [p for p in bundles if p.name not in seen]
+    return []
+
+
+def load_raw_dataset(path: Path) -> pd.DataFrame:
+    """Load either a `.csv` file or a gzipped split-JSON bundle into a DataFrame."""
+    if path.name.endswith(".json.gz"):
+        return pd.read_json(path, orient="split", compression="gzip")
+    return pd.read_csv(path)
 
 
 def _find_col(df: pd.DataFrame, candidates: List[str]) -> Optional[str]:
@@ -120,13 +134,18 @@ def _extract_brand_and_name(raw: pd.DataFrame, make_col: Optional[str], model_co
     return unknown, unknown
 
 
-def clean_specifications(csv_path: Path) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def clean_specifications(source: Path | pd.DataFrame, source_name: str = "dataset") -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
-    Load a dataset CSV and clean vehicle specifications using Pandas and Regex.
+    Load a dataset path or DataFrame and clean specifications using Pandas and Regex.
 
     Returns `(clean_df, regex_audit_df, sample_before_after_df)`.
     """
-    raw = pd.read_csv(csv_path)
+    if isinstance(source, pd.DataFrame):
+        raw = source.copy()
+        label_name = source_name
+    else:
+        raw = load_raw_dataset(source)
+        label_name = source.name
     df = pd.DataFrame(index=raw.index)
 
     price_col = _find_col(raw, ["selling_price", "price"])
@@ -142,7 +161,7 @@ def clean_specifications(csv_path: Path) -> Tuple[pd.DataFrame, pd.DataFrame, pd
     seats_col = _find_col(raw, ["seats", "seating capacity", "seating_capacity"])
 
     if not price_col or not year_col:
-        raise ValueError(f"Expected price and year columns in {csv_path.name}")
+        raise ValueError(f"Expected price and year columns in {label_name}")
 
     # Price standardized to INR Lakhs (`car data.csv` stores selling_price already in Lakhs)
     raw_price = _extract_number(raw[price_col])
@@ -239,9 +258,9 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def prepare_dataset(csv_path: Path) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Load, Regex-clean, and feature-engineer a dataset CSV from `data/`."""
-    clean_df, audit_df, before_after = clean_specifications(csv_path)
+def prepare_dataset(source: Path | pd.DataFrame, source_name: str = "dataset") -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Load, Regex-clean, and feature-engineer a dataset path or DataFrame."""
+    clean_df, audit_df, before_after = clean_specifications(source, source_name=source_name)
     return engineer_features(clean_df), audit_df, before_after
 
 
