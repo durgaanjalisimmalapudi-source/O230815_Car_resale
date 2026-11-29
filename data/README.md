@@ -1,7 +1,7 @@
 # Datasets (`data/`)
 
 Raw and cleaned `.csv` datasets are excluded from Git via `.gitignore` (per Data Science Git best practices).  
-Keep the cleaned CSV datasets in this folder locally when running the notebooks or Streamlit dashboard.
+Keep the cleaned CSV datasets in this folder locally when running the notebooks, or rely on the lightweight compressed `.json.gz` bundles (~275 KB total) included here for zero-setup cloud deployment.
 
 ## Dataset Source
 

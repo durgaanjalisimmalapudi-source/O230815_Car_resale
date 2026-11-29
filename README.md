@@ -81,9 +81,10 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Place cleaned CSVs inside `data/`
+### 2. Datasets (`data/`)
 
-Verify `data/` contains `Car details v3.csv`, `car details v4.csv`, `CAR DETAILS FROM CAR DEKHO.csv`, and `car data.csv` (see [data/README.md](data/README.md)).
+- Locally, place the cleaned `.csv` datasets inside `data/` (`*.csv` files are excluded via `.gitignore`).
+- For cloud deployment (Streamlit Community Cloud / Render), compact gzipped bundles (`data/*.json.gz`, ~275 KB total) are included so all four datasets load automatically, and the sidebar also accepts custom CSV uploads.
 
 ### 3. Launch the Streamlit app
 
@@ -93,8 +94,13 @@ Verify `data/` contains `Car details v3.csv`, `car details v4.csv`, `CAR DETAILS
 
 Open the local URL shown in the terminal (e.g., `http://localhost:8501`).
 
+### 4. Cloud Deployment
+
+- **Streamlit Community Cloud:** Connect `durgaanjalisimmalapudi-source/O230815_Car_resale`, branch `main`, main file `src/app.py`.
+- **Render:** Included [`render.yaml`](render.yaml) configures `streamlit run src/app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true`.
+
 ---
 
 ## Documentation
 
-For the printable project report, see [docs/Project_Documentation.pdf](docs/Project_Documentation.pdf).
+For the printable project report and 6-slide presentation, see [docs/Project_Documentation.pdf](docs/Project_Documentation.pdf) and [docs/Used_Car_Valuation_Presentation.pptx](docs/Used_Car_Valuation_Presentation.pptx).
